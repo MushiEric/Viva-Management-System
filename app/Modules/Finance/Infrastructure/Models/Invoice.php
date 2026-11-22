@@ -38,7 +38,7 @@ class Invoice extends Model
 
     public function trainee(): BelongsTo
     {
-        return $this->belongsTo(Trainee::class);
+        return $this->belongsTo(Trainee::class)->withTrashed();
     }
 
     public function creator(): BelongsTo
