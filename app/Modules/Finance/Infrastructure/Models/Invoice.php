@@ -21,6 +21,7 @@ class Invoice extends Model
         'amount_paid',
         'due_date',
         'issued_at',
+        'last_reminded_at',
         'created_by',
     ];
 
@@ -33,6 +34,7 @@ class Invoice extends Model
             'amount_paid' => 'decimal:2',
             'due_date' => 'date',
             'issued_at' => 'datetime',
+            'last_reminded_at' => 'datetime',
         ];
     }
 

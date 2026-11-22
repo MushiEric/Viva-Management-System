@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
 import { Link } from 'react-router-dom';
 import { AlertCircle, BadgeDollarSign, Banknote, CheckCircle2, Download, Eye, FileText, Printer, ReceiptText, X, XCircle } from 'lucide-react';
 import { api } from '../services/api';
 import { useAuthStore } from '../store/authStore';
+import { InstallmentReminderBanner, type InstallmentReminder } from '@/components/finance/InstallmentReminderBanner';
 
 interface Trainee {
     id: number;
@@ -61,6 +62,28 @@ interface Payment {
 
 const money = (amount: string | number) => `TZS ${Number(amount).toLocaleString()}`;
 
+function InvoiceStatus({ invoice }: { invoice: Invoice }) {
+    const total = Number(invoice.total);
+    const paid = Number(invoice.amount_paid);
+    const isInstallment = paid > 0 && paid < total && !['cancelled', 'draft'].includes(invoice.status);
+    const percent = total > 0 ? Math.round((paid / total) * 100) : 0;
+
+    return (
+        <div className="space-y-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+                <span className="capitalize">{invoice.status.replace('_', ' ')}</span>
+                {isInstallment && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-800">Installment</span>}
+            </div>
+            {isInstallment && (
+                <div className="flex items-center gap-2">
+                    <div className="h-1.5 w-20 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-viva-green" style={{ width: `${percent}%` }} /></div>
+                    <span className="text-xs text-slate-500">{percent}%</span>
+                </div>
+            )}
+        </div>
+    );
+}
+
 export default function Finance() {
     const queryClient = useQueryClient();
     const user = useAuthStore((state) => state.user);
@@ -73,6 +96,7 @@ export default function Finance() {
     const [payment, setPayment] = useState({ method: 'cash', provider: '', reference_number: '' });
     const [discounts, setDiscounts] = useState<Record<number, { amount: string; reason: string }>>({});
     const [previewInvoiceId, setPreviewInvoiceId] = useState<number | null>(null);
+    const paymentSectionRef = useRef<HTMLElement>(null);
 
     const financeQuery = useQuery({ queryKey: ['finance'], queryFn: api.getFinance });
     const traineesQuery = useQuery({ queryKey: ['trainee-options'], queryFn: api.getTraineeOptions });
@@ -133,6 +157,11 @@ export default function Finance() {
         },
         onError: failed,
     });
+    const sendReminder = useMutation({
+        mutationFn: (reminder: InstallmentReminder) => api.sendInstallmentReminder(reminder.invoice_id),
+        onSuccess: (_, reminder) => done(`Reminder SMS sent to ${reminder.trainee_name ?? 'the trainee'}.`),
+        onError: failed,
+    });
     const cancelPayment = useMutation({
         mutationFn: (paymentId: number) => api.cancelPayment(paymentId, window.prompt('Cancellation reason') || ''),
         onSuccess: () => done('Payment cancelled and balances restored.'),
@@ -142,6 +171,13 @@ export default function Finance() {
     const data = financeQuery.data?.data;
     const invoices = (data?.invoices || []) as Invoice[];
     const payments = (data?.payments || []) as Payment[];
+    const installmentReminders = (data?.installment_reminders || []) as InstallmentReminder[];
+    const canManageFinance = ['admin', 'manager'].includes(user?.role ?? '');
+    const startReminderPayment = (reminder: InstallmentReminder) => {
+        setPaymentTraineeId(reminder.trainee_id);
+        setAllocations({ [reminder.invoice_id]: String(reminder.balance) });
+        paymentSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    };
     const trainees = (traineesQuery.data?.data || []) as Trainee[];
     const enrollments = (traineeDetailQuery.data?.data?.trainee?.enrollments || []) as Enrollment[];
     const activeEnrollments = enrollments.filter((item) => !['cancelled', 'withdrawn'].includes(item.status));
@@ -181,6 +217,15 @@ export default function Finance() {
                 <h1 className="font-display text-3xl font-extrabold">Finance Management</h1>
                 <p className="mt-1 text-sm text-slate-500">TZS invoices, installments, mobile-money references, discounts, receipts, and outstanding balances.</p>
             </header>
+
+            <InstallmentReminderBanner
+                reminders={installmentReminders}
+                reminderDays={data?.installment_reminder_days ?? 14}
+                canManage={canManageFinance}
+                sendingInvoiceId={sendReminder.isPending ? sendReminder.variables?.invoice_id ?? null : null}
+                onRecordPayment={startReminderPayment}
+                onSendSms={(reminder) => sendReminder.mutate(reminder)}
+            />
 
             <div className="grid gap-4 md:grid-cols-3">
                 {[['Total Invoiced', data?.summary.invoiced || 0, FileText], ['Payments Applied', data?.summary.paid || 0, Banknote], ['Outstanding Balance', data?.summary.outstanding || 0, BadgeDollarSign]].map(([label, value, Icon]: any) => (
@@ -226,7 +271,7 @@ export default function Finance() {
                     )}
                 </section>
 
-                <section className="space-y-4 rounded-2xl border bg-white p-6 shadow-sm">
+                <section ref={paymentSectionRef} className="scroll-mt-6 space-y-4 rounded-2xl border bg-white p-6 shadow-sm">
                     <h2 className="font-display text-lg font-bold">Record Installment or Payment</h2>
                     <select className="w-full rounded-xl border p-3" value={paymentTraineeId} onChange={(event) => { setPaymentTraineeId(Number(event.target.value)); setAllocations({}); }}>
                         <option value={0}>Select trainee</option>{trainees.map((trainee) => <option key={trainee.id} value={trainee.id}>{trainee.full_name}</option>)}
@@ -261,7 +306,7 @@ export default function Finance() {
             <section className="overflow-x-auto rounded-2xl border bg-white shadow-sm">
                 <h2 className="p-5 font-display text-lg font-bold">Invoices</h2>
                 <table className="w-full text-left text-sm"><thead className="bg-slate-50 text-xs uppercase text-slate-500"><tr><th className="p-4">Invoice</th><th className="p-4">Trainee</th><th className="p-4">Total</th><th className="p-4">Paid</th><th className="p-4">Status</th><th className="p-4">Actions</th></tr></thead>
-                    <tbody>{invoices.map((invoice) => <tr key={invoice.id} className="border-t"><td className="p-4 font-bold">{invoice.invoice_number}</td><td className="p-4">{invoice.trainee?.full_name ?? '—'}</td><td className="p-4">{money(invoice.total)}</td><td className="p-4">{money(invoice.amount_paid)}</td><td className="p-4">{invoice.status}</td><td className="p-4"><div className="flex flex-wrap gap-2">{invoice.status === 'draft' && <button onClick={() => issueInvoice.mutate(invoice.id)} className="rounded-lg bg-viva-blue px-3 py-2 text-xs font-bold text-white">Issue</button>}<button onClick={() => setPreviewInvoiceId(invoice.id)} className="rounded-lg border border-viva-blue px-3 py-2 text-xs font-bold text-viva-blue"><Eye className="mr-1 inline h-3 w-3" />Preview</button>{!['paid', 'cancelled'].includes(invoice.status) && <><input className="w-24 rounded-lg border p-2 text-xs" placeholder="Discount" value={discounts[invoice.id]?.amount || ''} onChange={(event) => setDiscounts({ ...discounts, [invoice.id]: { amount: event.target.value, reason: discounts[invoice.id]?.reason || '' } })} /><input className="w-40 rounded-lg border p-2 text-xs" placeholder="Reason" value={discounts[invoice.id]?.reason || ''} onChange={(event) => setDiscounts({ ...discounts, [invoice.id]: { amount: discounts[invoice.id]?.amount || '', reason: event.target.value } })} /><button onClick={() => requestDiscount.mutate(invoice.id)} className="rounded-lg border px-3 py-2 text-xs font-bold">Request</button></>}{isManager && invoice.discount_requests.filter((item) => item.status === 'pending').map((discount) => <button key={discount.id} onClick={() => approveDiscount.mutate(discount.id)} className="rounded-lg bg-green-600 px-3 py-2 text-xs font-bold text-white"><CheckCircle2 className="mr-1 inline h-3 w-3" />Approve {money(discount.amount)}</button>)}</div></td></tr>)}</tbody>
+                    <tbody>{invoices.map((invoice) => <tr key={invoice.id} className="border-t"><td className="p-4 font-bold">{invoice.invoice_number}</td><td className="p-4">{invoice.trainee?.full_name ?? '—'}</td><td className="p-4">{money(invoice.total)}</td><td className="p-4">{money(invoice.amount_paid)}</td><td className="p-4"><InvoiceStatus invoice={invoice} /></td><td className="p-4"><div className="flex flex-wrap gap-2">{invoice.status === 'draft' && <button onClick={() => issueInvoice.mutate(invoice.id)} className="rounded-lg bg-viva-blue px-3 py-2 text-xs font-bold text-white">Issue</button>}<button onClick={() => setPreviewInvoiceId(invoice.id)} className="rounded-lg border border-viva-blue px-3 py-2 text-xs font-bold text-viva-blue"><Eye className="mr-1 inline h-3 w-3" />Preview</button>{!['paid', 'cancelled'].includes(invoice.status) && <><input className="w-24 rounded-lg border p-2 text-xs" placeholder="Discount" value={discounts[invoice.id]?.amount || ''} onChange={(event) => setDiscounts({ ...discounts, [invoice.id]: { amount: event.target.value, reason: discounts[invoice.id]?.reason || '' } })} /><input className="w-40 rounded-lg border p-2 text-xs" placeholder="Reason" value={discounts[invoice.id]?.reason || ''} onChange={(event) => setDiscounts({ ...discounts, [invoice.id]: { amount: discounts[invoice.id]?.amount || '', reason: event.target.value } })} /><button onClick={() => requestDiscount.mutate(invoice.id)} className="rounded-lg border px-3 py-2 text-xs font-bold">Request</button></>}{isManager && invoice.discount_requests.filter((item) => item.status === 'pending').map((discount) => <button key={discount.id} onClick={() => approveDiscount.mutate(discount.id)} className="rounded-lg bg-green-600 px-3 py-2 text-xs font-bold text-white"><CheckCircle2 className="mr-1 inline h-3 w-3" />Approve {money(discount.amount)}</button>)}</div></td></tr>)}</tbody>
                 </table>
             </section>
 

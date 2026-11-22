@@ -539,6 +539,14 @@ export const api = {
         return handleResponse(response);
     },
 
+    async sendInstallmentReminder(invoiceId: number): Promise<ApiResponse> {
+        const response = await fetch(`${BASE_URL}/finance/invoices/${invoiceId}/remind`, {
+            method: 'POST',
+            headers: getHeaders(true),
+        });
+        return handleResponse(response);
+    },
+
     downloadReceipt(paymentId: number, receiptNumber: string): Promise<void> {
         return downloadAuthenticated(`/finance/payments/${paymentId}/pdf`, `${receiptNumber}.pdf`);
     },
@@ -666,6 +674,7 @@ export const api = {
         account_name: string;
         account_number: string;
         mobile_money: string;
+        installment_reminder_days: number;
     }): Promise<ApiResponse> {
         const response = await fetch(`${BASE_URL}/settings`, {
             method: 'PUT',

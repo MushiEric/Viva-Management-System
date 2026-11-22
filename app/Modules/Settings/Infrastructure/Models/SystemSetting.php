@@ -17,7 +17,13 @@ class SystemSetting extends Model
         'account_name',
         'account_number',
         'mobile_money',
+        'installment_reminder_days',
     ];
+
+    protected function casts(): array
+    {
+        return ['installment_reminder_days' => 'integer'];
+    }
 
     public static function defaults(): array
     {
@@ -32,11 +38,12 @@ class SystemSetting extends Model
             'account_name' => config('viva.office.name'),
             'account_number' => null,
             'mobile_money' => null,
+            'installment_reminder_days' => 14,
         ];
     }
 
     public static function current(): self
     {
-        return self::query()->firstOrCreate(['id' => 1], self::defaults());
+        return self::query()->orderBy('id')->first() ?? self::create(self::defaults());
     }
 }

@@ -118,6 +118,7 @@ Route::middleware('throttle:api')->prefix('v1')->group(function () {
             Route::post('/finance/invoices/{invoice}/discounts', [FinanceController::class, 'requestDiscount']);
             Route::post('/finance/payments', [FinanceController::class, 'recordPayment']);
             Route::post('/finance/invoices/{invoice}/cancel', [FinanceController::class, 'cancelInvoice']);
+            Route::post('/finance/invoices/{invoice}/remind', [FinanceController::class, 'sendInstallmentReminder']);
         });
         Route::middleware('permission:discounts.approve')->post('/finance/discounts/{discount}/approve', [FinanceController::class, 'approveDiscount']);
         Route::middleware('permission:payments.cancel')->post('/finance/payments/{payment}/cancel', [FinanceController::class, 'cancelPayment']);

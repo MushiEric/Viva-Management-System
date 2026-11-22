@@ -1194,6 +1194,17 @@ paths:
       responses:
         '200':
           $ref: '#/components/responses/DataResponse'
+  /finance/invoices/{invoice}/remind:
+    post:
+      tags: [Finance]
+      summary: Send an SMS reminder for an unfinished installment balance
+      operationId: sendInstallmentReminder
+      x-permission: finance.manage
+      parameters:
+        - $ref: '#/components/parameters/InvoiceId'
+      responses:
+        '200':
+          $ref: '#/components/responses/DataResponse'
   /certificates:
     get:
       tags: [Certificates]

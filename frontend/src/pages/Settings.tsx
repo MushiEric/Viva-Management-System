@@ -18,6 +18,7 @@ const emptySettings = {
     account_name: '',
     account_number: '',
     mobile_money: '',
+    installment_reminder_days: 14,
 };
 
 const inputClass = 'h-11 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm font-medium text-slate-800 outline-none focus:border-viva-blue focus:ring-2 focus:ring-viva-blue/20';
@@ -43,6 +44,7 @@ export default function Settings() {
                 account_name: settingsQuery.data.data.account_name || '',
                 account_number: settingsQuery.data.data.account_number || '',
                 mobile_money: settingsQuery.data.data.mobile_money || '',
+                installment_reminder_days: Number(settingsQuery.data.data.installment_reminder_days) || 14,
             });
         }
     }, [settingsQuery.data]);
@@ -62,7 +64,7 @@ export default function Settings() {
     };
 
     const set = (key: keyof typeof emptySettings) => (event: React.ChangeEvent<HTMLInputElement>) => {
-        setForm({ ...form, [key]: event.target.value });
+        setForm({ ...form, [key]: key === 'installment_reminder_days' ? Number(event.target.value) : event.target.value });
     };
 
     return (
@@ -124,6 +126,11 @@ export default function Settings() {
                                     <input id="mobile_money" value={form.mobile_money} onChange={set('mobile_money')} className={inputClass} />
                                 </FormField>
                             </div>
+
+                            <h2 className="pt-4 font-display text-lg font-bold text-ink">Installment reminders</h2>
+                            <FormField id="installment_reminder_days" label="Days after first payment before reminding" required hint="Trainees who paid part of an invoice and still owe a balance after this many days appear in the reminder banner on the Finance page.">
+                                <input id="installment_reminder_days" type="number" min={1} max={365} required value={form.installment_reminder_days} onChange={set('installment_reminder_days')} className={inputClass} />
+                            </FormField>
                         </section>
                     </div>
 

@@ -10,8 +10,10 @@ use App\Modules\Enrollment\Infrastructure\Models\Trainee;
 use App\Modules\Finance\Domain\Events\DiscountApproved;
 use App\Modules\Finance\Domain\Events\InvoiceIssued;
 use App\Modules\Finance\Domain\Events\PaymentRecorded;
+use App\Modules\Settings\Infrastructure\Models\SystemSetting;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Http;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
@@ -189,6 +191,82 @@ class FinanceManagementTest extends TestCase
 
         Sanctum::actingAs($this->facilitator);
         $this->getJson('/api/v1/finance')->assertForbidden();
+    }
+
+    public function test_partially_paid_invoice_is_flagged_for_reminder_after_configured_days(): void
+    {
+        Sanctum::actingAs($this->admin);
+        $installmentInvoice = $this->createAndIssueInvoice($this->firstEnrollment, 250000);
+        $unpaidInvoice = $this->createAndIssueInvoice($this->secondEnrollment, 200000);
+        $this->pay($installmentInvoice, 100000);
+
+        $this->getJson('/api/v1/finance')
+            ->assertOk()
+            ->assertJsonPath('data.installment_reminder_days', 14)
+            ->assertJsonCount(0, 'data.installment_reminders');
+
+        $this->travel(15)->days();
+
+        $response = $this->getJson('/api/v1/finance')->assertOk()->assertJsonCount(1, 'data.installment_reminders');
+        $response->assertJsonPath('data.installment_reminders.0.invoice_id', $installmentInvoice)
+            ->assertJsonPath('data.installment_reminders.0.trainee_name', 'Juma Student')
+            ->assertJsonPath('data.installment_reminders.0.balance', 150000)
+            ->assertJsonPath('data.installment_reminders.0.days_since_first_payment', 15);
+        $this->assertNotContains($unpaidInvoice, $response->json('data.installment_reminders.*.invoice_id'));
+
+        $this->pay($installmentInvoice, 150000);
+        $this->getJson('/api/v1/finance')->assertJsonCount(0, 'data.installment_reminders');
+    }
+
+    public function test_reminder_threshold_follows_system_setting(): void
+    {
+        SystemSetting::current()->update(['installment_reminder_days' => 7]);
+        Sanctum::actingAs($this->admin);
+        $invoiceId = $this->createAndIssueInvoice($this->firstEnrollment, 250000);
+        $this->pay($invoiceId, 50000);
+
+        $this->travel(8)->days();
+
+        $this->getJson('/api/v1/finance')
+            ->assertJsonPath('data.installment_reminder_days', 7)
+            ->assertJsonCount(1, 'data.installment_reminders');
+    }
+
+    public function test_admin_sends_installment_reminder_sms(): void
+    {
+        config(['services.beem.key' => 'key', 'services.beem.secret' => 'secret', 'services.beem.sender_id' => 'VIVA', 'services.beem.url' => 'https://beem.test/send']);
+        Http::fake(['beem.test/*' => Http::response(['successful' => true])]);
+        Sanctum::actingAs($this->admin);
+        $invoiceId = $this->createAndIssueInvoice($this->firstEnrollment, 250000);
+
+        $this->postJson("/api/v1/finance/invoices/{$invoiceId}/remind")
+            ->assertUnprocessable()
+            ->assertJsonPath('message', 'This invoice has no outstanding installment balance.');
+
+        $this->pay($invoiceId, 100000);
+        $this->postJson("/api/v1/finance/invoices/{$invoiceId}/remind")
+            ->assertUnprocessable()
+            ->assertJsonPath('message', 'The trainee has no valid phone number for an SMS reminder.');
+
+        $this->trainee->update(['phone' => '0712345678']);
+        $this->postJson("/api/v1/finance/invoices/{$invoiceId}/remind")->assertOk();
+
+        Http::assertSent(fn ($request) => $request['recipients'][0]['dest_addr'] === '255712345678'
+            && str_contains($request['message'], 'TZS 150,000'));
+        $this->assertNotNull(\App\Modules\Finance\Infrastructure\Models\Invoice::find($invoiceId)->last_reminded_at);
+
+        Sanctum::actingAs($this->facilitator);
+        $this->postJson("/api/v1/finance/invoices/{$invoiceId}/remind")->assertForbidden();
+    }
+
+    private function pay(int $invoiceId, int $amount): void
+    {
+        $this->postJson('/api/v1/finance/payments', [
+            'trainee_id' => $this->trainee->id,
+            'amount' => $amount,
+            'method' => 'cash',
+            'allocations' => [['invoice_id' => $invoiceId, 'amount' => $amount]],
+        ])->assertCreated();
     }
 
     private function createAndIssueInvoice(Enrollment $enrollment, int $amount): int

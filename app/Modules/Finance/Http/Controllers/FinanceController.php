@@ -4,6 +4,7 @@ namespace App\Modules\Finance\Http\Controllers;
 
 use App\Http\Controllers\Controller;
 use App\Modules\Enrollment\Infrastructure\Models\Trainee;
+use App\Modules\Finance\Application\InstallmentReminderService;
 use App\Modules\Finance\Application\InvoicePdfService;
 use App\Modules\Finance\Application\InvoiceService;
 use App\Modules\Finance\Application\PaymentService;
@@ -19,7 +20,7 @@ use Illuminate\Validation\Rule;
 
 final class FinanceController extends Controller
 {
-    public function index(Request $request): JsonResponse
+    public function index(Request $request, InstallmentReminderService $reminders): JsonResponse
     {
         Invoice::query()
             ->whereIn('status', ['issued', 'partially_paid'])
@@ -38,6 +39,8 @@ final class FinanceController extends Controller
             'data' => [
                 'invoices' => $invoices,
                 'payments' => $payments,
+                'installment_reminders' => $reminders->due(),
+                'installment_reminder_days' => $reminders->reminderDays(),
                 'summary' => [
                     'invoiced' => (float) Invoice::whereNot('status', 'cancelled')->sum('total'),
                     'paid' => (float) Invoice::whereNot('status', 'cancelled')->sum('amount_paid'),
@@ -162,6 +165,15 @@ final class FinanceController extends Controller
         $validated = $request->validate(['reason' => ['required', 'string', 'max:2000']]);
 
         return response()->json(['success' => true, 'data' => $service->cancel($payment, $request->user(), $validated['reason'])]);
+    }
+
+    public function sendInstallmentReminder(Request $request, Invoice $invoice, InstallmentReminderService $reminders): JsonResponse
+    {
+        return response()->json([
+            'success' => true,
+            'message' => 'Payment reminder SMS sent.',
+            'data' => $reminders->sendSms($invoice->load('trainee'), $request->user()),
+        ]);
     }
 
     public function cancelInvoice(Request $request, Invoice $invoice, InvoiceService $service): JsonResponse

@@ -24,6 +24,7 @@ class UpdateSystemSettingRequest extends FormRequest
             'account_name' => ['nullable', 'string', 'max:255'],
             'account_number' => ['nullable', 'string', 'max:255'],
             'mobile_money' => ['nullable', 'string', 'max:255'],
+            'installment_reminder_days' => ['sometimes', 'integer', 'min:1', 'max:365'],
         ];
     }
 }
